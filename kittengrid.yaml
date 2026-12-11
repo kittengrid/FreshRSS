@@ -1,0 +1,11 @@
+services:
+  - name: web
+    cmd: docker
+    args: ["run", "--rm", "--publish", "127.0.0.1:8080:80", "--volume", "freshrss-preview-data:/var/www/FreshRSS/data", "freshrss-preview:local"]
+    host: 127.0.0.1
+    port: 8080
+    health_check:
+      path: /api/
+      interval: 10
+      timeout: 3
+      retries: 6
