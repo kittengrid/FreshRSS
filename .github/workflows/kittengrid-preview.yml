@@ -1,0 +1,43 @@
+name: Kittengrid Preview
+on:
+  pull_request:
+    types:
+    - opened
+    - synchronize
+    - reopened
+    - ready_for_review
+  workflow_dispatch:
+    inputs:
+      pull_request_number:
+        description: PR number to deploy (trusted PRs only)
+        required: true
+        type: string
+jobs:
+  kittengrid:
+    if: ${{ github.event_name == 'workflow_dispatch' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/pull/{0}/head', inputs.pull_request_number) || github.event.pull_request.head.sha }}
+        persist-credentials: false
+    - name: Build FreshRSS preview image
+      run: docker build --file Docker/Dockerfile --tag freshrss-preview:local .
+    - name: Initialize FreshRSS preview data
+      run: |-
+        docker run --rm -i --volume freshrss-preview-data:/var/www/FreshRSS/data --entrypoint /bin/sh freshrss-preview:local -eu <<'SH'
+        php cli/prepare.php
+        php cli/do-install.php --default-user preview --db-type sqlite --allow-anonymous --api-enabled --disable-update
+        password=$(php -r 'echo bin2hex(random_bytes(32));')
+        printf '%s\n' "$password" | php cli/create-user.php --user preview --password-file - --no-default-feeds
+        ./cli/access-permissions.sh --only-userdirs
+        SH
+    - name: Preview Application
+      uses: kittengrid/actions/preview@main
+      with:
+        api-key: ${{ secrets.KITTENGRID_API_KEY }}
+        pull-request-number: ${{ inputs.pull_request_number }}
